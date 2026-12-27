@@ -20,24 +20,31 @@
 
 ---
 
-## Quick Start (macOS Apple Silicon)
+## Quick Start (macOS, Linux & Windows)
 
+### macOS & Linux
 ```bash
 chmod +x scripts/setup.sh
 ./scripts/setup.sh
 ```
 
+### Windows (PowerShell)
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\scripts\setup.ps1
+```
+
 ### Run Backend + Desktop App
 
 ```bash
-# Terminal 1: FastAPI + WebSocket backend
-cd backend
-source .venv/bin/activate
-uvicorn app.main:app --host 127.0.0.1 --port 8766
+# Terminal 1: FastAPI + WebSocket backend (macOS / Linux)
+cd backend && source .venv/bin/activate && uvicorn app.main:app --host 127.0.0.1 --port 8766
 
-# Terminal 2: Tauri v2 desktop app (or build /Applications/ZeroGravity.app)
-cd frontend
-npm run tauri dev
+# Terminal 1 (Windows PowerShell)
+cd backend; .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8766
+
+# Terminal 2: Tauri v2 desktop app (all platforms)
+cd frontend && npm run tauri dev
 ```
 
 ---

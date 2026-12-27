@@ -253,15 +253,47 @@ async def delete_project(project_id: str) -> dict[str, Any]:
 @app.post("/api/projects/pick-folder")
 async def pick_project_folder() -> dict[str, Any]:
     import asyncio
+    import shutil
     import subprocess
+    import sys
 
     def _choose() -> str:
-        proc = subprocess.run(
-            ["osascript", "-e", 'POSIX path of (choose folder with prompt "Select Project Folder")'],
-            capture_output=True,
-            text=True,
-        )
-        return proc.stdout.strip() if proc.returncode == 0 else ""
+        if sys.platform == "darwin":
+            proc = subprocess.run(
+                ["osascript", "-e", 'POSIX path of (choose folder with prompt "Select Project Folder")'],
+                capture_output=True,
+                text=True,
+            )
+            return proc.stdout.strip() if proc.returncode == 0 else ""
+        if sys.platform == "win32":
+            ps_script = (
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "$d = New-Object System.Windows.Forms.FolderBrowserDialog; "
+                "$d.Description = 'Select Project Folder'; "
+                "if ($d.ShowDialog() -eq 'OK') { Write-Output $d.SelectedPath }"
+            )
+            proc = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", ps_script],
+                capture_output=True,
+                text=True,
+            )
+            return proc.stdout.strip() if proc.returncode == 0 else ""
+        # Linux: zenity or kdialog
+        if shutil.which("zenity"):
+            proc = subprocess.run(
+                ["zenity", "--file-selection", "--directory", "--title=Select Project Folder"],
+                capture_output=True,
+                text=True,
+            )
+            return proc.stdout.strip() if proc.returncode == 0 else ""
+        if shutil.which("kdialog"):
+            proc = subprocess.run(
+                ["kdialog", "--getexistingdirectory", str(Path.home())],
+                capture_output=True,
+                text=True,
+            )
+            return proc.stdout.strip() if proc.returncode == 0 else ""
+        return ""
 
     selected = await asyncio.to_thread(_choose)
     return {"path": selected, "name": Path(selected).name if selected else ""}
