@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+body {
+  background: #111111;
+  color: #e5e5e5;
+  font-size: 13.5px;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+}
+
+code, pre, .font-mono {
+  font-family: "JetBrains Mono", "SF Mono", Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-prose h1 { font-size: 15px; font-weight: 600; color: #f5f5f5; margin: 0.6rem 0 0.3rem; }
+.ag-prose h2 { font-size: 14px; font-weight: 600; color: #e5e5e5; margin: 0.6rem 0 0.25rem; }
+.ag-prose p { font-size: 13.5px; line-height: 1.6; color: #d4d4d4; margin: 0.35rem 0; }
+.ag-prose ul, .ag-prose ol { padding-left: 1.25rem; font-size: 13.5px; color: #d4d4d4; margin: 0.3rem 0; }
+.ag-prose ul { list-style: disc; }
+.ag-prose ol { list-style: decimal; }
+.ag-prose li { margin: 0.25rem 0; line-height: 1.55; }
+.ag-prose code { background: #1f1f1f; border: 1px solid rgba(255,255,255,0.06); padding: 0.1rem 0.35rem; border-radius: 5px; font-size: 12px; color: #e5e5e5; }
+.ag-prose pre { background: #181818; border: 1px solid rgba(255,255,255,0.08); padding: 0.75rem; border-radius: 8px; overflow-x: auto; margin: 0.5rem 0; }

@@ -1,0 +1,45 @@
+workspace_path: "."
+autonomy_mode: "plan_approval" # "plan_approval" or "full_auto"
+
+models:
+  ollama_base_url: "http://localhost:11434"
+  primary_model: "huihui_ai/qwen2.5-coder-abliterate:14b"
+  reasoning_model: "huihui_ai/deepseek-r1-abliterated:14b"
+  vision_model: "huihui_ai/qwen2.5-vl-abliterated:7b"
+  keep_alive: "5m"
+  num_ctx: 8192
+  max_ram_gb: 11.5
+  temperature: 0.2
+
+system_prompts:
+  global_prompt: >
+    You are ZeroGravity, a 100% local, offline autonomous software engineering agent
+    running on Apple Silicon. You operate with full autonomy, zero telemetry, and
+    strict adherence to user instructions. Always plan clearly, verify changes in the
+    terminal and browser, and keep .zerogravity artifacts up to date.
+  architect_prompt: >
+    You are the Architect/Planner. Analyze the workspace, inspect existing files,
+    and produce a concise, actionable .zerogravity/plan.md and .zerogravity/tasks.md.
+  coder_prompt: >
+    You are the Coder. Implement clean, minimal, well-structured code edits using
+    filesystem_engine and verify builds via pty_terminal_runner.
+  browser_verifier_prompt: >
+    You are the Browser Verifier. Launch or navigate to the running web app, inspect
+    DOM/console/network errors, capture screenshots, and verify UI correctness.
+  shell_runner_prompt: >
+    You are the Shell Runner. Execute build, test, lint, and dev server commands in
+    the persistent Zsh PTY session and report exact outputs.
+
+mcp_servers: []
+  # Example local stdio MCP server:
+  # - name: "sqlite-local"
+  #   transport: "stdio"
+  #   command: "npx"
+  #   args: ["-y", "@modelcontextprotocol/server-sqlite", "./data.db"]
+  #   enabled: true
+  #
+  # Example local SSE MCP server:
+  # - name: "local-api"
+  #   transport: "sse"
+  #   url: "http://127.0.0.1:9000/mcp"
+  #   enabled: false

@@ -1,0 +1,422 @@
+import React, { useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Plug,
+  RefreshCw,
+  Save,
+  Sliders,
+  X,
+  XCircle,
+} from "lucide-react";
+import { api } from "../api";
+import type { ZeroGravityConfig } from "../types";
+
+interface Props {
+  open: boolean;
+  config: ZeroGravityConfig | null;
+  onClose: () => void;
+  onSave: (cfg: ZeroGravityConfig) => Promise<void>;
+}
+
+const PROVIDERS = [
+  { id: "ollama", name: "Ollama (Local)", defaultUrl: "http://localhost:11434", needsKey: false },
+  { id: "openai", name: "OpenAI", defaultUrl: "https://api.openai.com/v1", needsKey: true },
+  { id: "anthropic", name: "Anthropic (Claude)", defaultUrl: "https://api.anthropic.com/v1", needsKey: true },
+  { id: "gemini", name: "Google Gemini", defaultUrl: "https://generativelanguage.googleapis.com/v1beta", needsKey: true },
+  { id: "openrouter", name: "OpenRouter", defaultUrl: "https://openrouter.ai/api/v1", needsKey: true },
+  { id: "groq", name: "Groq", defaultUrl: "https://api.groq.com/openai/v1", needsKey: true },
+  { id: "mistral", name: "Mistral AI", defaultUrl: "https://api.mistral.ai/v1", needsKey: true },
+  { id: "deepseek", name: "DeepSeek", defaultUrl: "https://api.deepseek.com/v1", needsKey: true },
+  { id: "xai", name: "xAI (Grok)", defaultUrl: "https://api.x.ai/v1", needsKey: true },
+  { id: "custom", name: "LM Studio / Custom OpenAI", defaultUrl: "http://localhost:1234/v1", needsKey: false },
+] as const;
+
+export const SettingsModal: React.FC<Props> = ({ open, config, onClose, onSave }) => {
+  const [tab, setTab] = useState<"providers" | "prompts" | "mcp">("providers");
+  const [draft, setDraft] = useState<ZeroGravityConfig | null>(config);
+  const [selectedProvider, setSelectedProvider] = useState<string>(config?.models.provider || "ollama");
+  const [showKey, setShowKey] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncResult, setSyncResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (config) {
+      setDraft(config);
+      setSelectedProvider(config.models.provider || "ollama");
+    }
+  }, [config, open]);
+
+  if (!open || !draft) return null;
+
+  const provMeta = PROVIDERS.find((p) => p.id === selectedProvider) || PROVIDERS[0];
+  const baseUrl =
+    draft.models.provider_urls?.[selectedProvider] ?? provMeta.defaultUrl;
+  const apiKey = draft.models.api_keys?.[selectedProvider] ?? "";
+  const syncedList = draft.models.synced_models?.[selectedProvider] || [];
+
+  const updateUrl = (val: string) => {
+    setDraft({
+      ...draft,
+      models: {
+        ...draft.models,
+        provider_urls: { ...(draft.models.provider_urls || {}), [selectedProvider]: val },
+      },
+    });
+  };
+
+  const updateKey = (val: string) => {
+    setDraft({
+      ...draft,
+      models: {
+        ...draft.models,
+        api_keys: { ...(draft.models.api_keys || {}), [selectedProvider]: val },
+      },
+    });
+  };
+
+  const handleSync = async () => {
+    setSyncing(true);
+    setSyncResult(null);
+    try {
+      const res = await api.syncProvider({
+        provider: selectedProvider,
+        base_url: baseUrl,
+        api_key: apiKey,
+      });
+      if (res.ok) {
+        const nextModels = res.models || [];
+        setDraft((prev) =>
+          prev
+            ? {
+                ...prev,
+                models: {
+                  ...prev.models,
+                  provider: selectedProvider,
+                  primary_model: nextModels[0] || prev.models.primary_model,
+                  synced_models: {
+                    ...(prev.models.synced_models || {}),
+                    [selectedProvider]: nextModels,
+                  },
+                },
+              }
+            : prev
+        );
+        setSyncResult({
+          ok: true,
+          msg: `Connected (${res.latency_ms}ms) · ${nextModels.length} models synced`,
+        });
+      } else {
+        setSyncResult({ ok: false, msg: res.error || "Connection failed" });
+      }
+    } catch (err) {
+      setSyncResult({ ok: false, msg: String(err) });
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      await onSave(draft);
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-6"
+      onClick={onClose}
+    >
+      <div
+        className="w-[820px] max-w-full h-[560px] rounded-2xl bg-[#181818] border border-white/[0.1] shadow-2xl flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="h-12 px-5 border-b border-white/[0.08] flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <span className="text-sm font-semibold text-gray-100">Settings</span>
+            <div className="flex items-center gap-1 bg-[#111111] p-0.5 rounded-lg border border-white/[0.06] text-xs">
+              {(
+                [
+                  ["providers", "API Providers & Models", KeyRound],
+                  ["prompts", "System Prompts", Sliders],
+                  ["mcp", "MCP Servers", Plug],
+                ] as const
+              ).map(([id, label, Icon]) => (
+                <button
+                  key={id}
+                  onClick={() => setTab(id)}
+                  className={`px-2.5 py-1 rounded-md flex items-center gap-1.5 transition ${
+                    tab === id
+                      ? "bg-[#262626] text-gray-100 font-medium"
+                      : "text-gray-400 hover:text-gray-200"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            onClick={onClose}
+            className="p-1 rounded-lg hover:bg-white/[0.08] text-gray-400 hover:text-gray-200"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 min-h-0 flex">
+          {tab === "providers" && (
+            <>
+              {/* Provider List */}
+              <div className="w-56 border-r border-white/[0.08] bg-[#141414] overflow-y-auto p-2 space-y-0.5">
+                {PROVIDERS.map((p) => {
+                  const isActive = draft.models.provider === p.id;
+                  const count = (draft.models.synced_models?.[p.id] || []).length;
+                  return (
+                    <button
+                      key={p.id}
+                      onClick={() => {
+                        setSelectedProvider(p.id);
+                        setSyncResult(null);
+                      }}
+                      className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between transition ${
+                        selectedProvider === p.id
+                          ? "bg-[#262626] text-gray-100 font-medium"
+                          : "text-gray-400 hover:bg-white/[0.04] hover:text-gray-200"
+                      }`}
+                    >
+                      <span className="truncate">{p.name}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {count > 0 && (
+                          <span className="text-[10px] font-mono text-gray-500">{count}</span>
+                        )}
+                        {isActive && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" title="Active Provider" />
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Provider Details & Sync */}
+              <div className="flex-1 p-5 overflow-y-auto space-y-4 bg-[#111111]">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-semibold text-gray-100">{provMeta.name}</h3>
+                    <p className="text-xs text-gray-500">
+                      Configure endpoint, API key, and sync live models.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() =>
+                      setDraft({
+                        ...draft,
+                        models: { ...draft.models, provider: selectedProvider },
+                      })
+                    }
+                    className={`px-3 py-1 rounded-lg text-xs font-medium border transition ${
+                      draft.models.provider === selectedProvider
+                        ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                        : "bg-[#1A1A1A] text-gray-300 border-white/[0.08] hover:bg-[#242424]"
+                    }`}
+                  >
+                    {draft.models.provider === selectedProvider ? "Active Provider" : "Use This Provider"}
+                  </button>
+                </div>
+
+                <label className="block space-y-1 text-xs">
+                  <span className="text-gray-400">API Base URL</span>
+                  <input
+                    value={baseUrl}
+                    onChange={(e) => updateUrl(e.target.value)}
+                    className="w-full bg-[#181818] border border-white/[0.08] rounded-lg px-3 py-2 font-mono text-xs text-gray-100 focus:outline-none focus:border-white/[0.2]"
+                  />
+                </label>
+
+                <label className="block space-y-1 text-xs">
+                  <span className="text-gray-400">
+                    API Key {provMeta.needsKey ? "(Required)" : "(Optional)"}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type={showKey ? "text" : "password"}
+                      value={apiKey}
+                      onChange={(e) => updateKey(e.target.value)}
+                      placeholder={provMeta.needsKey ? "sk-..." : "Not required for local"}
+                      className="flex-1 bg-[#181818] border border-white/[0.08] rounded-lg px-3 py-2 font-mono text-xs text-gray-100 focus:outline-none focus:border-white/[0.2]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowKey((v) => !v)}
+                      className="p-2 rounded-lg bg-[#181818] border border-white/[0.08] text-gray-400 hover:text-gray-200"
+                    >
+                      {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </label>
+
+                <div className="flex items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleSync}
+                    disabled={syncing}
+                    className="px-3.5 py-2 rounded-lg bg-white text-black hover:bg-gray-200 text-xs font-semibold flex items-center gap-1.5 transition"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
+                    {syncing ? "Syncing Models..." : "Test & Sync Models"}
+                  </button>
+
+                  {syncResult && (
+                    <span
+                      className={`text-xs flex items-center gap-1.5 ${
+                        syncResult.ok ? "text-emerald-400" : "text-red-400"
+                      }`}
+                    >
+                      {syncResult.ok ? (
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      ) : (
+                        <XCircle className="w-3.5 h-3.5" />
+                      )}
+                      {syncResult.msg}
+                    </span>
+                  )}
+                </div>
+
+                {/* Synced Models Selector */}
+                <div className="pt-2 border-t border-white/[0.06] space-y-2.5">
+                  <label className="block space-y-1 text-xs">
+                    <span className="text-gray-400">
+                      Primary Model ({syncedList.length} synced)
+                    </span>
+                    {syncedList.length > 0 ? (
+                      <select
+                        value={draft.models.primary_model}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            models: {
+                              ...draft.models,
+                              provider: selectedProvider,
+                              primary_model: e.target.value,
+                            },
+                          })
+                        }
+                        className="w-full bg-[#181818] border border-white/[0.08] rounded-lg px-3 py-2 font-mono text-xs text-gray-100"
+                      >
+                        {syncedList.map((m) => (
+                          <option key={m} value={m} className="bg-[#181818]">
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        value={draft.models.primary_model}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            models: { ...draft.models, primary_model: e.target.value },
+                          })
+                        }
+                        className="w-full bg-[#181818] border border-white/[0.08] rounded-lg px-3 py-2 font-mono text-xs text-gray-100"
+                      />
+                    )}
+                  </label>
+                </div>
+              </div>
+            </>
+          )}
+
+          {tab === "prompts" && (
+            <div className="flex-1 p-5 overflow-y-auto space-y-4 bg-[#111111]">
+              {(
+                [
+                  ["Global System Prompt", "global_prompt"],
+                  ["Architect / Planner", "architect_prompt"],
+                  ["Coder", "coder_prompt"],
+                  ["Browser Verifier", "browser_verifier_prompt"],
+                  ["Shell Runner", "shell_runner_prompt"],
+                ] as const
+              ).map(([label, key]) => (
+                <label key={key} className="block space-y-1 text-xs">
+                  <span className="text-gray-300 font-medium">{label}</span>
+                  <textarea
+                    rows={3}
+                    value={draft.system_prompts[key]}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        system_prompts: { ...draft.system_prompts, [key]: e.target.value },
+                      })
+                    }
+                    className="w-full bg-[#181818] border border-white/[0.08] rounded-lg p-2.5 text-xs text-gray-100 focus:outline-none"
+                  />
+                </label>
+              ))}
+            </div>
+          )}
+
+          {tab === "mcp" && (
+            <div className="flex-1 p-5 overflow-y-auto space-y-3 bg-[#111111] text-xs">
+              <p className="text-gray-400">
+                Local MCP servers configured in <code className="text-gray-200">~/.zerogravity/config.yaml</code>:
+              </p>
+              {draft.mcp_servers.length === 0 ? (
+                <div className="p-4 rounded-xl bg-[#181818] border border-white/[0.06] text-gray-500">
+                  No MCP servers configured yet. Add stdio or SSE entries in ~/.zerogravity/config.yaml.
+                </div>
+              ) : (
+                draft.mcp_servers.map((s) => (
+                  <div
+                    key={s.name}
+                    className="p-3 rounded-xl bg-[#181818] border border-white/[0.08] flex items-center justify-between"
+                  >
+                    <div>
+                      <div className="font-mono text-gray-100">{s.name}</div>
+                      <div className="text-[11px] text-gray-500">
+                        {s.transport} · {s.command || s.url}
+                      </div>
+                    </div>
+                    <span className="text-[11px] text-emerald-400">
+                      {s.enabled ? "Enabled" : "Disabled"}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="h-14 px-5 border-t border-white/[0.08] bg-[#141414] flex items-center justify-end gap-2">
+          <button
+            onClick={onClose}
+            className="px-3.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-xs text-gray-300"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleSave}
+            disabled={saving}
+            className="px-4 py-1.5 rounded-lg bg-white hover:bg-gray-200 text-black text-xs font-semibold flex items-center gap-1.5"
+          >
+            <Save className="w-3.5 h-3.5" />
+            {saving ? "Saving..." : "Save Settings"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
