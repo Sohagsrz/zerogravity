@@ -17,6 +17,7 @@ import type { ZeroGravityConfig } from "../types";
 interface Props {
   open: boolean;
   config: ZeroGravityConfig | null;
+  activeConversationId?: string | null;
   onClose: () => void;
   onSave: (cfg: ZeroGravityConfig) => Promise<void>;
   onOpenSetupWizard?: () => void;
@@ -35,11 +36,12 @@ const PROVIDERS = [
   { id: "custom", name: "LM Studio / Custom OpenAI", defaultUrl: "http://localhost:1234/v1", needsKey: false },
 ] as const;
 
-export const SettingsModal: React.FC<Props> = ({ open, config, onClose, onSave, onOpenSetupWizard }) => {
+export const SettingsModal: React.FC<Props> = ({ open, config, activeConversationId, onClose, onSave, onOpenSetupWizard }) => {
   const [tab, setTab] = useState<"providers" | "brain" | "prompts" | "mcp">("providers");
   const [brainEntries, setBrainEntries] = useState<Array<{ id: string; title: string; content: string; scope?: string }>>([]);
   const [brainTitle, setBrainTitle] = useState("");
   const [brainContent, setBrainContent] = useState("");
+  const [brainScope, setBrainScope] = useState<"central" | "project" | "chat">("central");
   const [draft, setDraft] = useState<ZeroGravityConfig | null>(config);
   const [selectedProvider, setSelectedProvider] = useState<string>(config?.models.provider || "ollama");
   const [showKey, setShowKey] = useState(false);
@@ -53,9 +55,9 @@ export const SettingsModal: React.FC<Props> = ({ open, config, onClose, onSave, 
       setSelectedProvider(config.models.provider || "ollama");
     }
     if (open) {
-      api.listMemory().then((r) => setBrainEntries(r.entries || [])).catch(() => {});
+      api.listMemory(activeConversationId).then((r) => setBrainEntries(r.entries || [])).catch(() => {});
     }
-  }, [config, open]);
+  }, [config, open, activeConversationId]);
 
   if (!open || !draft) return null;
 
@@ -351,14 +353,25 @@ export const SettingsModal: React.FC<Props> = ({ open, config, onClose, onSave, 
             <div className="flex-1 p-5 overflow-y-auto space-y-4 bg-[#111111] text-xs">
               <div className="p-4 rounded-xl bg-[#181818] border border-white/[0.08] space-y-2">
                 <div className="font-semibold text-gray-200">
-                  Persistent Chat Brain (Always Remembered Across All Chats)
+                  3-Layer Memory (Central · Project · Chat)
                 </div>
-                <input
-                  value={brainTitle}
-                  onChange={(e) => setBrainTitle(e.target.value)}
-                  placeholder="Title (e.g. Coding Style, My Name, Stack)"
-                  className="w-full bg-[#111111] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-gray-100"
-                />
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    value={brainTitle}
+                    onChange={(e) => setBrainTitle(e.target.value)}
+                    placeholder="Title (e.g. Stack, Rule)"
+                    className="col-span-2 bg-[#111111] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-gray-100"
+                  />
+                  <select
+                    value={brainScope}
+                    onChange={(e) => setBrainScope(e.target.value as "central" | "project" | "chat")}
+                    className="bg-[#111111] border border-white/[0.08] rounded-lg px-2 py-1.5 text-gray-200"
+                  >
+                    <option value="central">Central (All)</option>
+                    <option value="project">Project (Folder)</option>
+                    <option value="chat">Chat (Thread)</option>
+                  </select>
+                </div>
                 <div className="flex gap-2">
                   <input
                     value={brainContent}
@@ -372,7 +385,9 @@ export const SettingsModal: React.FC<Props> = ({ open, config, onClose, onSave, 
                       if (!brainContent.trim()) return;
                       const res = await api.addMemory(
                         brainTitle.trim() || brainContent.trim().slice(0, 32),
-                        brainContent.trim()
+                        brainContent.trim(),
+                        brainScope,
+                        activeConversationId
                       );
                       if (res.entry) setBrainEntries((p) => [...p, res.entry]);
                       setBrainTitle("");
@@ -391,8 +406,13 @@ export const SettingsModal: React.FC<Props> = ({ open, config, onClose, onSave, 
                     className="p-3 rounded-xl bg-[#181818] border border-white/[0.08] flex items-center justify-between gap-2"
                   >
                     <div className="min-w-0">
-                      <div className="font-medium text-sky-300 truncate">{e.title}</div>
-                      <div className="text-gray-300">{e.content}</div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-white/[0.08] text-gray-300">
+                          {e.scope || "central"}
+                        </span>
+                        <span className="font-medium text-sky-300 truncate">{e.title}</span>
+                      </div>
+                      <div className="text-gray-300 mt-0.5">{e.content}</div>
                     </div>
                     <button
                       onClick={async () => {

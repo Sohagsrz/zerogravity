@@ -536,13 +536,21 @@ async def fork_mission(mission_id: str) -> dict[str, Any]:
 
 
 @app.get("/api/memory")
-async def list_memory() -> dict[str, Any]:
-    return {"entries": orchestrator.memory.list_entries()}
+async def list_memory(conversation_id: str | None = None) -> dict[str, Any]:
+    return {"entries": orchestrator.memory.list_entries(conversation_id=conversation_id)}
 
 
 @app.post("/api/memory")
 async def add_memory(req: MemoryCreateRequest) -> dict[str, Any]:
-    return {"entry": orchestrator.memory.add_entry(req.title, req.content, req.tags, global_brain=True)}
+    return {
+        "entry": orchestrator.memory.add_entry(
+            req.title,
+            req.content,
+            req.tags,
+            scope=req.scope,
+            conversation_id=req.conversation_id,
+        )
+    }
 
 
 @app.delete("/api/memory/{entry_id}")

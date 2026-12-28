@@ -399,6 +399,7 @@ export default function App() {
       <SettingsModal
         open={settingsOpen}
         config={config}
+        activeConversationId={activeConversationId}
         onClose={() => setSettingsOpen(false)}
         onSave={async (next) => {
           const saved = await api.saveConfig(next);

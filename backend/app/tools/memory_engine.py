@@ -1,4 +1,4 @@
-"""Persistent local Knowledge Base & Global Chat Brain across all sessions."""
+"""3-layer persistent memory: Central (~/.zerogravity/brain.json), Project (.zerogravity/memory.json), and Chat."""
 
 from __future__ import annotations
 
@@ -6,17 +6,20 @@ import json
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+
+MemoryScope = Literal["central", "project", "chat"]
 
 
 class MemoryEngine:
-    """Stores and retrieves global Chat Brain facts and workspace-specific memories."""
+    """Manages Central, Project-based, and Chat-based memories and injects all three."""
 
     def __init__(self, workspace_root: str | Path) -> None:
         self.root = Path(workspace_root).resolve()
-        self.memory_file = self.root / ".zerogravity" / "memory.json"
-        self.global_brain_file = Path.home() / ".zerogravity" / "brain.json"
-        self.global_brain_file.parent.mkdir(parents=True, exist_ok=True)
+        self.project_file = self.root / ".zerogravity" / "memory.json"
+        self.central_file = Path.home() / ".zerogravity" / "brain.json"
+        self.chat_file = Path.home() / ".zerogravity" / "chat_memory.json"
+        self.central_file.parent.mkdir(parents=True, exist_ok=True)
 
     def _read_json(self, path: Path) -> list[dict[str, Any]]:
         if not path.exists():
@@ -26,15 +29,32 @@ class MemoryEngine:
         except json.JSONDecodeError:
             return []
 
-    def list_entries(self) -> list[dict[str, Any]]:
-        global_entries = self._read_json(self.global_brain_file)
-        local_entries = self._read_json(self.memory_file)
-        return global_entries + local_entries
+    def list_entries(self, conversation_id: str | None = None) -> list[dict[str, Any]]:
+        central = [{**e, "scope": "central"} for e in self._read_json(self.central_file)]
+        project = [{**e, "scope": "project"} for e in self._read_json(self.project_file)]
+        chat_all = self._read_json(self.chat_file)
+        chat = [
+            {**e, "scope": "chat"}
+            for e in chat_all
+            if not conversation_id or e.get("conversation_id") == conversation_id
+        ]
+        return central + project + chat
 
     def add_entry(
-        self, title: str, content: str, tags: list[str] | None = None, global_brain: bool = False
+        self,
+        title: str,
+        content: str,
+        tags: list[str] | None = None,
+        scope: MemoryScope = "central",
+        conversation_id: str | None = None,
+        global_brain: bool = False,
     ) -> dict[str, Any]:
-        target_file = self.global_brain_file if global_brain else self.memory_file
+        resolved_scope: MemoryScope = "central" if global_brain else scope
+        target_file = {
+            "central": self.central_file,
+            "project": self.project_file,
+            "chat": self.chat_file,
+        }[resolved_scope]
         target_file.parent.mkdir(parents=True, exist_ok=True)
         entries = self._read_json(target_file)
         entry = {
@@ -42,15 +62,16 @@ class MemoryEngine:
             "title": title,
             "content": content,
             "tags": tags or [],
-            "scope": "global" if global_brain else "workspace",
+            "scope": resolved_scope,
+            "conversation_id": conversation_id if resolved_scope == "chat" else None,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
         entries.append(entry)
-        target_file.write_text(json.dumps(entries[-100:], indent=2), encoding="utf-8")
+        target_file.write_text(json.dumps(entries[-150:], indent=2), encoding="utf-8")
         return entry
 
     def delete_entry(self, entry_id: str) -> bool:
-        for path in (self.global_brain_file, self.memory_file):
+        for path in (self.central_file, self.project_file, self.chat_file):
             entries = self._read_json(path)
             filtered = [e for e in entries if e.get("id") != entry_id]
             if len(filtered) != len(entries):
@@ -58,21 +79,36 @@ class MemoryEngine:
                 return True
         return False
 
-    def auto_remember_from_prompt(self, prompt: str) -> dict[str, Any] | None:
-        """Automatically saves user preferences/facts when they say 'remember ...' or 'always ...'."""
+    def auto_remember_from_prompt(
+        self, prompt: str, conversation_id: str | None = None, is_project: bool = False
+    ) -> dict[str, Any] | None:
+        """Auto-saves central user preferences, or chat/project notes from natural phrasing."""
         lower = prompt.strip().lower()
-        triggers = ("remember ", "always ", "my name is ", "never forget ", "prefer ")
-        if any(t in lower for t in triggers):
+        central_triggers = ("remember ", "always ", "my name is ", "never forget ", "prefer ")
+        if any(t in lower for t in central_triggers):
+            scope: MemoryScope = "project" if ("this project" in lower and is_project) else "central"
             return self.add_entry(
                 title=prompt.strip()[:42],
                 content=prompt.strip(),
                 tags=["auto-brain"],
-                global_brain=True,
+                scope=scope,
+                conversation_id=conversation_id,
             )
         return None
 
-    def get_context_summary(self, limit: int = 12) -> str:
-        entries = self.list_entries()[-limit:]
-        if not entries:
-            return ""
-        return "\n".join(f"- **{e['title']}**: {e['content']}" for e in entries)
+    def get_context_summary(self, conversation_id: str | None = None, limit: int = 8) -> str:
+        sections: list[str] = []
+        central = self._read_json(self.central_file)[-limit:]
+        project = self._read_json(self.project_file)[-limit:]
+        chat = [
+            e for e in self._read_json(self.chat_file)
+            if conversation_id and e.get("conversation_id") == conversation_id
+        ][-limit:]
+
+        if central:
+            sections.append("### Central Memory\n" + "\n".join(f"- **{e['title']}**: {e['content']}" for e in central))
+        if project:
+            sections.append("### Project Memory\n" + "\n".join(f"- **{e['title']}**: {e['content']}" for e in project))
+        if chat:
+            sections.append("### Chat Memory\n" + "\n".join(f"- **{e['title']}**: {e['content']}" for e in chat))
+        return "\n\n".join(sections)

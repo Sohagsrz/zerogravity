@@ -202,15 +202,21 @@ export const api = {
     const r = await fetch(`${BASE}/api/missions/${id}/fork`, { method: "POST" });
     return r.json();
   },
-  async listMemory() {
-    const r = await fetch(`${BASE}/api/memory`);
+  async listMemory(conversationId?: string | null) {
+    const q = conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : "";
+    const r = await fetch(`${BASE}/api/memory${q}`);
     return r.json();
   },
-  async addMemory(title: string, content: string) {
+  async addMemory(
+    title: string,
+    content: string,
+    scope: "central" | "project" | "chat" = "central",
+    conversation_id?: string | null
+  ) {
     const r = await fetch(`${BASE}/api/memory`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, content, tags: [] }),
+      body: JSON.stringify({ title, content, tags: [], scope, conversation_id }),
     });
     return r.json();
   },

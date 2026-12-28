@@ -431,12 +431,12 @@ class MissionOrchestrator:
             )
 
         rules_text = self.ext.get_rules()
-        memory_text = self.memory.get_context_summary()
+        memory_text = self.memory.get_context_summary(conversation_id=active.conversation_id)
         extra_context = ""
         if rules_text:
             extra_context += f"\n\n[Workspace & Global Rules]\n{rules_text}"
         if memory_text:
-            extra_context += f"\n\n[Persistent Knowledge Base]\n{memory_text}"
+            extra_context += f"\n\n[Central, Project & Chat Memory]\n{memory_text}"
 
         messages = [
             {
@@ -694,12 +694,17 @@ class MissionOrchestrator:
                 await self.emit_mission_state()
                 return
 
-            # Auto-remember user facts/preferences in persistent Global Chat Brain
-            await asyncio.to_thread(self.memory.auto_remember_from_prompt, active_mission.prompt)
+            # Auto-remember user facts/preferences in Central/Project/Chat Brain
+            await asyncio.to_thread(
+                self.memory.auto_remember_from_prompt,
+                active_mission.prompt,
+                active_mission.conversation_id,
+                active_mission.project_id != "general",
+            )
 
             enriched_prompt = self._expand_mentions(active_mission.prompt)
-            brain_summary = self.memory.get_context_summary()
-            brain_block = f"\n\n[Persistent Chat Brain — Always Remember]\n{brain_summary}" if brain_summary else ""
+            brain_summary = self.memory.get_context_summary(conversation_id=active_mission.conversation_id)
+            brain_block = f"\n\n[Central, Project & Chat Memory — Always Remember]\n{brain_summary}" if brain_summary else ""
             prior_history = self._get_conversation_history(active_mission.conversation_id)
 
             # Fast conversational path for Just Chat ("general") or Q&A prompts

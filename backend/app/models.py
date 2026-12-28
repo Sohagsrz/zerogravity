@@ -172,6 +172,8 @@ class MemoryCreateRequest(BaseModel):
     title: str
     content: str
     tags: list[str] = Field(default_factory=list)
+    scope: Literal["central", "project", "chat"] = "central"
+    conversation_id: str | None = None
 
 
 class InlineEditRequest(BaseModel):
