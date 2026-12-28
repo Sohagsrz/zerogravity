@@ -108,6 +108,101 @@ async def update_config(cfg: ZeroGravityConfig) -> ZeroGravityConfig:
     return saved
 
 
+@app.get("/api/setup/status")
+async def setup_status() -> dict[str, Any]:
+    import sys
+    import httpx
+
+    cfg = config_manager.get()
+    ollama_running = False
+    installed_models: list[str] = []
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            r = await client.get(f"{cfg.models.ollama_base_url.rstrip('/')}/api/tags")
+            if r.status_code == 200:
+                ollama_running = True
+                installed_models = [m["name"] for m in r.json().get("models", []) if m.get("name")]
+    except Exception:
+        pass
+    return {
+        "setup_completed": cfg.setup_completed,
+        "ollama_running": ollama_running,
+        "installed_models": installed_models,
+        "platform": sys.platform,
+    }
+
+
+@app.post("/api/providers/pull")
+async def pull_ollama_model(payload: dict[str, str]) -> dict[str, Any]:
+    import httpx
+
+    model_name = (payload.get("model") or "").strip()
+    if not model_name:
+        raise HTTPException(status_code=400, detail="Model name is required")
+    cfg = config_manager.get()
+    base = (cfg.models.provider_urls.get("ollama") or cfg.models.ollama_base_url).rstrip("/")
+
+    async def _run_pull() -> None:
+        try:
+            async with httpx.AsyncClient(timeout=None) as client:
+                async with client.stream(
+                    "POST",
+                    f"{base}/api/pull",
+                    json={"name": model_name, "stream": True},
+                ) as resp:
+                    resp.raise_for_status()
+                    async for line in resp.aiter_lines():
+                        if not line:
+                            continue
+                        try:
+                            data = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        total = int(data.get("total") or 0)
+                        completed = int(data.get("completed") or 0)
+                        pct = round((completed / total) * 100, 1) if total > 0 else 0.0
+                        await ws_manager.broadcast(
+                            {
+                                "type": "model_pull_progress",
+                                "data": {
+                                    "model": model_name,
+                                    "status": data.get("status", "downloading"),
+                                    "completed": completed,
+                                    "total": total,
+                                    "percent": pct,
+                                },
+                            }
+                        )
+            await ws_manager.broadcast(
+                {
+                    "type": "model_pull_progress",
+                    "data": {
+                        "model": model_name,
+                        "status": "success",
+                        "completed": 1,
+                        "total": 1,
+                        "percent": 100.0,
+                    },
+                }
+            )
+        except Exception as exc:
+            await ws_manager.broadcast(
+                {
+                    "type": "model_pull_progress",
+                    "data": {
+                        "model": model_name,
+                        "status": f"error: {exc}",
+                        "completed": 0,
+                        "total": 0,
+                        "percent": 0.0,
+                    },
+                }
+            )
+
+    asyncio.create_task(_run_pull())
+    return {"started": True, "model": model_name}
+
+
 @app.post("/api/providers/sync")
 async def sync_provider_models(req: ProviderActionRequest) -> dict[str, Any]:
     import time

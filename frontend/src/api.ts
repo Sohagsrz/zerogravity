@@ -15,6 +15,23 @@ export const api = {
     });
     return r.json();
   },
+  async getSetupStatus(): Promise<{
+    setup_completed: boolean;
+    ollama_running: boolean;
+    installed_models: string[];
+    platform: string;
+  }> {
+    const r = await fetch(`${BASE}/api/setup/status`);
+    return r.json();
+  },
+  async pullOllamaModel(model: string) {
+    const r = await fetch(`${BASE}/api/providers/pull`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model }),
+    });
+    return r.json();
+  },
   async syncProvider(payload: {
     provider: string;
     base_url?: string;

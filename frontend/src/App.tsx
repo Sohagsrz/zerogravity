@@ -16,6 +16,7 @@ import { CommandPalette, type PaletteAction } from "./components/CommandPalette"
 import { SettingsModal } from "./components/SettingsModal";
 import { PluginsMCPModal } from "./components/PluginsMCPModal";
 import { AutomationsModal } from "./components/AutomationsModal";
+import { SetupWizardModal, type PullProgress } from "./components/SetupWizardModal";
 
 type Surface = "mission_control" | "workbench";
 
@@ -27,6 +28,8 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [automationsOpen, setAutomationsOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [pullProgress, setPullProgress] = useState<PullProgress | null>(null);
 
   const [config, setConfig] = useState<ZeroGravityConfig | null>(null);
   const [mission, setMission] = useState<MissionState | null>(null);
@@ -64,7 +67,12 @@ export default function App() {
   };
 
   useEffect(() => {
-    api.getConfig().then(setConfig).catch(() => {});
+    api.getConfig().then((cfg) => {
+      setConfig(cfg);
+      if (cfg && cfg.setup_completed === false) {
+        setSetupOpen(true);
+      }
+    }).catch(() => {});
     api.listMissions().then((r) => setMissions(r.missions || [])).catch(() => {});
     refreshProjectsAndChats();
     api
@@ -115,6 +123,9 @@ export default function App() {
           else setConversations(updater);
         }
         if (msg.type === "thought") setThoughts((p) => [...p.slice(-200), msg.data]);
+        if (msg.type === "model_pull_progress" && msg.data) {
+          setPullProgress(msg.data);
+        }
         if (msg.type === "command_approval_required" && msg.data) {
           setPendingCommand(msg.data);
         }
@@ -393,6 +404,7 @@ export default function App() {
           const saved = await api.saveConfig(next);
           setConfig(saved);
         }}
+        onOpenSetupWizard={() => setSetupOpen(true)}
       />
 
       <PluginsMCPModal
@@ -406,6 +418,18 @@ export default function App() {
         open={automationsOpen}
         activeProjectId={activeProjectId}
         onClose={() => setAutomationsOpen(false)}
+      />
+
+      <SetupWizardModal
+        open={setupOpen}
+        config={config}
+        pullProgress={pullProgress}
+        onClose={() => setSetupOpen(false)}
+        onFinish={async (next) => {
+          const saved = await api.saveConfig(next);
+          setConfig(saved);
+        }}
+        onSelectProject={handleCreateProject}
       />
     </div>
   );

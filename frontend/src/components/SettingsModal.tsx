@@ -19,6 +19,7 @@ interface Props {
   config: ZeroGravityConfig | null;
   onClose: () => void;
   onSave: (cfg: ZeroGravityConfig) => Promise<void>;
+  onOpenSetupWizard?: () => void;
 }
 
 const PROVIDERS = [
@@ -34,7 +35,7 @@ const PROVIDERS = [
   { id: "custom", name: "LM Studio / Custom OpenAI", defaultUrl: "http://localhost:1234/v1", needsKey: false },
 ] as const;
 
-export const SettingsModal: React.FC<Props> = ({ open, config, onClose, onSave }) => {
+export const SettingsModal: React.FC<Props> = ({ open, config, onClose, onSave, onOpenSetupWizard }) => {
   const [tab, setTab] = useState<"providers" | "prompts" | "mcp">("providers");
   const [draft, setDraft] = useState<ZeroGravityConfig | null>(config);
   const [selectedProvider, setSelectedProvider] = useState<string>(config?.models.provider || "ollama");
@@ -400,7 +401,21 @@ export const SettingsModal: React.FC<Props> = ({ open, config, onClose, onSave }
         </div>
 
         {/* Footer */}
-        <div className="h-14 px-5 border-t border-white/[0.08] bg-[#141414] flex items-center justify-end gap-2">
+        <div className="h-14 px-5 border-t border-white/[0.08] bg-[#141414] flex items-center justify-between">
+          <div>
+            {onOpenSetupWizard && (
+              <button
+                onClick={() => {
+                  onClose();
+                  onOpenSetupWizard();
+                }}
+                className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-xs text-sky-300"
+              >
+                Open Setup & Model Installer
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
           <button
             onClick={onClose}
             className="px-3.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-xs text-gray-300"
@@ -415,6 +430,7 @@ export const SettingsModal: React.FC<Props> = ({ open, config, onClose, onSave }
             <Save className="w-3.5 h-3.5" />
             {saving ? "Saving..." : "Save Settings"}
           </button>
+          </div>
         </div>
       </div>
     </div>

@@ -70,6 +70,7 @@ export interface MCPServerConfig {
 }
 
 export interface ZeroGravityConfig {
+  setup_completed?: boolean;
   workspace_path: string;
   autonomy_mode: AutonomyMode;
   models: {

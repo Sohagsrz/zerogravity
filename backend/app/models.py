@@ -103,6 +103,7 @@ class MCPServerConfig(BaseModel):
 
 
 class ZeroGravityConfig(BaseModel):
+    setup_completed: bool = False
     workspace_path: str = "."
     autonomy_mode: AutonomyMode = AutonomyMode.PLAN_APPROVAL
     models: ModelConfig = Field(default_factory=ModelConfig)
