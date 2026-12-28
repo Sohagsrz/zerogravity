@@ -149,6 +149,13 @@ export const api = {
   async approveMission() {
     await fetch(`${BASE}/api/missions/approve`, { method: "POST" });
   },
+  async decideCommand(missionId: string, allowed: boolean) {
+    await fetch(`${BASE}/api/missions/${encodeURIComponent(missionId)}/command-decision`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ allowed }),
+    });
+  },
   async pauseMission() {
     await fetch(`${BASE}/api/missions/pause`, { method: "POST" });
   },

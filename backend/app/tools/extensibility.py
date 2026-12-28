@@ -35,6 +35,8 @@ class ExtensibilityEngine:
         for rules_path in (
             self.global_dir / "rules.md",
             self.root / ".zerogravity" / "rules.md",
+            self.root / "ZEROGRAVITY.md",
+            self.root / "CLAUDE.md",
         ):
             if rules_path.exists():
                 text = rules_path.read_text(encoding="utf-8", errors="replace").strip()

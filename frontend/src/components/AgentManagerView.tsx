@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import {
   ArrowUp,
@@ -51,6 +51,7 @@ interface Props {
   ramGb: number;
   streamingText: string;
   thoughts: ThoughtEvent[];
+  pendingCommand: { mission_id: string; command: string } | null;
   artifacts: Record<string, string>;
   comments: ArtifactComment[];
   browserState: BrowserUpdate | null;
@@ -59,6 +60,7 @@ interface Props {
   onStartMission: (prompt: string, useReasoning: boolean) => void;
   onSelectMission: (id: string) => void;
   onApproveMission: () => void;
+  onDecideCommand: (missionId: string, allowed: boolean) => void;
   onAbortMission: () => void;
   onSelectProject: (id: string) => void;
   onCreateProject: (name: string, path: string) => void;
@@ -107,6 +109,14 @@ const BottomComposer = React.memo(
   }) => {
     const [prompt, setPrompt] = useState("");
     const [showSlash, setShowSlash] = useState(false);
+    const [showMentions, setShowMentions] = useState(false);
+    const [workspaceFiles, setWorkspaceFiles] = useState<string[]>([]);
+
+    useEffect(() => {
+      if (showMentions && workspaceFiles.length === 0) {
+        api.listFiles().then((r) => setWorkspaceFiles((r.files || []).slice(0, 20))).catch(() => {});
+      }
+    }, [showMentions, workspaceFiles.length]);
 
     const handleSend = (e: React.FormEvent) => {
       e.preventDefault();
@@ -127,6 +137,8 @@ const BottomComposer = React.memo(
                 ["/goal", "Iterative goal loop"],
                 ["/browser", "Browser verification"],
                 ["/diff", "Inspect git diff"],
+                ["/compact", "Compact context"],
+                ["/stats", "Show RAM & token stats"],
               ].map(([cmd, desc]) => (
                 <button
                   key={cmd}
@@ -144,9 +156,32 @@ const BottomComposer = React.memo(
             </div>
           )}
 
+          {showMentions && (
+            <div className="absolute bottom-full left-10 mb-2 w-64 max-h-52 overflow-y-auto rounded-xl bg-[#1F1F1F] border border-white/[0.1] p-1.5 shadow-2xl space-y-0.5 z-20">
+              {["terminal", "diff", ...workspaceFiles].map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => {
+                    setPrompt((p) => `${p}@${item} `);
+                    setShowMentions(false);
+                  }}
+                  className="w-full text-left px-2.5 py-1 rounded-lg hover:bg-white/[0.06] text-xs font-mono text-gray-200 truncate"
+                >
+                  @{item}
+                </button>
+              ))}
+            </div>
+          )}
+
           <textarea
             value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              setPrompt(val);
+              if (val.endsWith("@")) setShowMentions(true);
+              else if (val.endsWith(" ")) setShowMentions(false);
+            }}
             onKeyDown={(e) => {
               if ((e.metaKey || e.ctrlKey) && e.key === "Enter") handleSend(e);
               if (e.key === "Enter" && !e.shiftKey) {
@@ -233,6 +268,7 @@ export const AgentManagerView: React.FC<Props> = ({
   ramGb,
   streamingText,
   thoughts,
+  pendingCommand,
   artifacts,
   comments,
   browserState,
@@ -241,6 +277,7 @@ export const AgentManagerView: React.FC<Props> = ({
   onStartMission,
   onSelectMission,
   onApproveMission,
+  onDecideCommand,
   onAbortMission,
   onSelectProject,
   onCreateProject,
@@ -797,7 +834,34 @@ export const AgentManagerView: React.FC<Props> = ({
               </div>
             )}
 
-            {mission?.status === "Needs Review" && (
+            {pendingCommand && (
+              <div className="p-3 rounded-xl bg-[#181818] border border-amber-500/40 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold text-amber-300">
+                    Approve Shell Command?
+                  </div>
+                  <code className="text-xs font-mono text-gray-200 break-all">
+                    {pendingCommand.command}
+                  </code>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={() => onDecideCommand(pendingCommand.mission_id, false)}
+                    className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-red-500/20 text-xs text-gray-200"
+                  >
+                    Deny
+                  </button>
+                  <button
+                    onClick={() => onDecideCommand(pendingCommand.mission_id, true)}
+                    className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-semibold"
+                  >
+                    Allow
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {mission?.status === "Needs Review" && !pendingCommand && (
               <div className="p-3 rounded-xl bg-[#181818] border border-amber-500/30 flex items-center justify-between">
                 <span className="text-xs text-amber-200">
                   Plan drafted in <code className="text-amber-100">.zerogravity/plan.md</code> — review or proceed.

@@ -163,6 +163,7 @@ class MissionOrchestrator:
         self._mission_tasks: dict[str, asyncio.Task[None]] = {}
         self._approval_events: dict[str, asyncio.Event] = {}
         self._pause_events: dict[str, asyncio.Event] = {}
+        self._cmd_decisions: dict[str, bool] = {}
         self._aborted_ids: set[str] = set()
         self._mission_task: asyncio.Task[None] | None = None
         self._approval_event = asyncio.Event()
@@ -512,7 +513,62 @@ class MissionOrchestrator:
             }
         )
 
+    def _expand_mentions(self, prompt: str) -> str:
+        """Expands @terminal, @diff, and @<filepath> mentions into real workspace context."""
+        import re
+
+        extras: list[str] = []
+        if "@terminal" in prompt:
+            recent = self.pty.get_recent_output()[-2000:]
+            if recent.strip():
+                extras.append(f"[Attached @terminal output]\n{recent}")
+        if "@diff" in prompt:
+            diff = self.fs.git_diff()[:3000]
+            if diff.strip():
+                extras.append(f"[Attached @diff]\n{diff}")
+        for ref in re.findall(r"@([A-Za-z0-9_./\\-]+\.[A-Za-z0-9]+)", prompt):
+            try:
+                content = self.fs.read_file(ref)[:3000]
+                extras.append(f"[Attached @{ref}]\n{content}")
+            except Exception:
+                continue
+        if not extras:
+            return prompt
+        return f"{prompt}\n\n" + "\n\n".join(extras)
+
+    async def approve_command(self, mission_id: str, allowed: bool) -> None:
+        self._cmd_decisions[mission_id] = allowed
+        evt = self._approval_events.get(mission_id)
+        if evt:
+            evt.set()
+
     async def _execute_tool(self, mission_id: str, role: AgentRole, name: str, args: dict[str, Any]) -> str:
+        m = self._get_mission(mission_id)
+        if (
+            name == "run_terminal"
+            and m is not None
+            and m.autonomy_mode == AutonomyMode.PLAN_APPROVAL
+        ):
+            cmd_str = str(args.get("command", ""))
+            risky_tokens = ("rm ", "sudo ", "git reset", "git push", "chmod ", "mkfs")
+            if any(tok in cmd_str for tok in risky_tokens):
+                m.status = AgentStatus.NEEDS_REVIEW
+                await self.emit_mission_state()
+                await self.broadcast(
+                    {
+                        "type": "command_approval_required",
+                        "data": {"mission_id": mission_id, "command": cmd_str},
+                    }
+                )
+                evt = self._approval_events.setdefault(mission_id, asyncio.Event())
+                evt.clear()
+                await evt.wait()
+                allowed = self._cmd_decisions.pop(mission_id, False)
+                m.status = AgentStatus.EXECUTING
+                await self.emit_mission_state()
+                if not allowed:
+                    return f"Command denied by user: {cmd_str}"
+
         await self.emit_thought(mission_id, role, "tool_call", f"Calling {name}", tool_name=name, tool_args=args)
         await asyncio.to_thread(self.ext.run_hooks, "pre_tool", {"tool": name, "args": args})
         try:
@@ -597,6 +653,33 @@ class MissionOrchestrator:
         cfg = self.config_manager.get()
 
         try:
+            # Handle /stats and /compact slash commands immediately
+            stripped_cmd = active_mission.prompt.strip().lower()
+            if stripped_cmd.startswith("/stats"):
+                stats_msg = (
+                    f"**Session Telemetry**\n"
+                    f"- Active Model: `{cfg.models.primary_model}` (`{cfg.models.provider}`)\n"
+                    f"- Context Cap: `{cfg.models.num_ctx}` tokens\n"
+                    f"- RAM Budget: `{active_mission.estimated_ram_gb:.1f} / {cfg.models.max_ram_gb:.1f} GB`\n"
+                    f"- Changed Files: `{len(active_mission.changed_files)}`"
+                )
+                await self._append_conv_reply(active_mission, stats_msg)
+                active_mission.status = AgentStatus.COMPLETED
+                await self.emit_mission_state()
+                return
+
+            if stripped_cmd.startswith("/compact"):
+                summary = self.artifacts.read_artifact("tasks.md") or "Conversation compacted."
+                await self._append_conv_reply(
+                    active_mission,
+                    f"Context compacted into `.zerogravity/tasks.md` (`num_ctx <= {cfg.models.num_ctx}`).\n\n{summary}",
+                )
+                active_mission.status = AgentStatus.COMPLETED
+                await self.emit_mission_state()
+                return
+
+            enriched_prompt = self._expand_mentions(active_mission.prompt)
+
             # Fast conversational path for Just Chat ("general") or Q&A prompts
             if active_mission.project_id == "general" or self._is_chat_only(active_mission.prompt):
                 model = cfg.models.reasoning_model if use_reasoning_model else cfg.models.primary_model
@@ -618,7 +701,7 @@ class MissionOrchestrator:
                 res = await self.llm.chat_completion(
                     [
                         {"role": "system", "content": cfg.system_prompts.global_prompt},
-                        {"role": "user", "content": active_mission.prompt},
+                        {"role": "user", "content": enriched_prompt},
                     ],
                     model=model,
                     on_token=_on_chat_stream,

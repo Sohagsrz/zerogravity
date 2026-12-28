@@ -38,6 +38,7 @@ export default function App() {
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [thoughts, setThoughts] = useState<ThoughtEvent[]>([]);
   const [streamingByConv, setStreamingByConv] = useState<Record<string, string>>({});
+  const [pendingCommand, setPendingCommand] = useState<{ mission_id: string; command: string } | null>(null);
   const [artifacts, setArtifacts] = useState<Record<string, string>>({});
   const [comments, setComments] = useState<ArtifactComment[]>([]);
   const [browserState, setBrowserState] = useState<BrowserUpdate | null>(null);
@@ -114,6 +115,9 @@ export default function App() {
           else setConversations(updater);
         }
         if (msg.type === "thought") setThoughts((p) => [...p.slice(-200), msg.data]);
+        if (msg.type === "command_approval_required" && msg.data) {
+          setPendingCommand(msg.data);
+        }
         if (msg.type === "artifact_updated") setArtifacts(msg.data);
         if (msg.type === "browser_update") setBrowserState(msg.data);
       } catch {
@@ -296,6 +300,7 @@ export default function App() {
             ""
           }
           thoughts={thoughts}
+          pendingCommand={pendingCommand}
           artifacts={artifacts}
           comments={comments}
           browserState={browserState}
@@ -307,6 +312,10 @@ export default function App() {
             setMission(m);
           }}
           onApproveMission={() => api.approveMission()}
+          onDecideCommand={async (mid, allowed) => {
+            await api.decideCommand(mid, allowed);
+            setPendingCommand(null);
+          }}
           onAbortMission={() => api.abortMission()}
           onSelectProject={handleSelectProject}
           onCreateProject={handleCreateProject}

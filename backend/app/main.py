@@ -500,6 +500,13 @@ async def approve_mission() -> dict[str, str]:
     return {"status": "approved"}
 
 
+@app.post("/api/missions/{mission_id}/command-decision")
+async def mission_command_decision(mission_id: str, payload: dict[str, bool]) -> dict[str, Any]:
+    allowed = bool(payload.get("allowed", False))
+    await orchestrator.approve_command(mission_id, allowed)
+    return {"mission_id": mission_id, "allowed": allowed}
+
+
 @app.post("/api/missions/pause")
 async def pause_mission() -> dict[str, str]:
     await orchestrator.pause()
