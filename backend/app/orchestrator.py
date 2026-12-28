@@ -536,6 +536,22 @@ class MissionOrchestrator:
             return prompt
         return f"{prompt}\n\n" + "\n\n".join(extras)
 
+    def _get_conversation_history(self, conversation_id: str | None, limit: int = 12) -> list[dict[str, str]]:
+        """Loads prior user/assistant turns from the active conversation so the model remembers context."""
+        if not conversation_id:
+            return []
+        conv = next((c for c in self.store.list_conversations() if c.get("id") == conversation_id), None)
+        if not conv:
+            return []
+        msgs = conv.get("messages", [])
+        # Exclude the just-appended current user prompt (last item) so we don't duplicate it
+        prior = msgs[:-1] if msgs and msgs[-1].get("role") == "user" else msgs
+        history: list[dict[str, str]] = []
+        for m in prior[-limit:]:
+            role = "assistant" if m.get("role") == "assistant" else "user"
+            history.append({"role": role, "content": str(m.get("content", ""))})
+        return history
+
     async def approve_command(self, mission_id: str, allowed: bool) -> None:
         self._cmd_decisions[mission_id] = allowed
         evt = self._approval_events.get(mission_id)
@@ -678,7 +694,13 @@ class MissionOrchestrator:
                 await self.emit_mission_state()
                 return
 
+            # Auto-remember user facts/preferences in persistent Global Chat Brain
+            await asyncio.to_thread(self.memory.auto_remember_from_prompt, active_mission.prompt)
+
             enriched_prompt = self._expand_mentions(active_mission.prompt)
+            brain_summary = self.memory.get_context_summary()
+            brain_block = f"\n\n[Persistent Chat Brain — Always Remember]\n{brain_summary}" if brain_summary else ""
+            prior_history = self._get_conversation_history(active_mission.conversation_id)
 
             # Fast conversational path for Just Chat ("general") or Q&A prompts
             if active_mission.project_id == "general" or self._is_chat_only(active_mission.prompt):
@@ -700,7 +722,8 @@ class MissionOrchestrator:
 
                 res = await self.llm.chat_completion(
                     [
-                        {"role": "system", "content": cfg.system_prompts.global_prompt},
+                        {"role": "system", "content": f"{cfg.system_prompts.global_prompt}{brain_block}"},
+                        *prior_history,
                         {"role": "user", "content": enriched_prompt},
                     ],
                     model=model,

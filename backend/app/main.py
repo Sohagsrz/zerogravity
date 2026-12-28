@@ -542,7 +542,7 @@ async def list_memory() -> dict[str, Any]:
 
 @app.post("/api/memory")
 async def add_memory(req: MemoryCreateRequest) -> dict[str, Any]:
-    return {"entry": orchestrator.memory.add_entry(req.title, req.content, req.tags)}
+    return {"entry": orchestrator.memory.add_entry(req.title, req.content, req.tags, global_brain=True)}
 
 
 @app.delete("/api/memory/{entry_id}")

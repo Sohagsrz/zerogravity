@@ -36,7 +36,10 @@ const PROVIDERS = [
 ] as const;
 
 export const SettingsModal: React.FC<Props> = ({ open, config, onClose, onSave, onOpenSetupWizard }) => {
-  const [tab, setTab] = useState<"providers" | "prompts" | "mcp">("providers");
+  const [tab, setTab] = useState<"providers" | "brain" | "prompts" | "mcp">("providers");
+  const [brainEntries, setBrainEntries] = useState<Array<{ id: string; title: string; content: string; scope?: string }>>([]);
+  const [brainTitle, setBrainTitle] = useState("");
+  const [brainContent, setBrainContent] = useState("");
   const [draft, setDraft] = useState<ZeroGravityConfig | null>(config);
   const [selectedProvider, setSelectedProvider] = useState<string>(config?.models.provider || "ollama");
   const [showKey, setShowKey] = useState(false);
@@ -48,6 +51,9 @@ export const SettingsModal: React.FC<Props> = ({ open, config, onClose, onSave, 
     if (config) {
       setDraft(config);
       setSelectedProvider(config.models.provider || "ollama");
+    }
+    if (open) {
+      api.listMemory().then((r) => setBrainEntries(r.entries || [])).catch(() => {});
     }
   }, [config, open]);
 
@@ -147,6 +153,7 @@ export const SettingsModal: React.FC<Props> = ({ open, config, onClose, onSave, 
               {(
                 [
                   ["providers", "API Providers & Models", KeyRound],
+                  ["brain", "Chat Brain", KeyRound],
                   ["prompts", "System Prompts", Sliders],
                   ["mcp", "MCP Servers", Plug],
                 ] as const
@@ -338,6 +345,68 @@ export const SettingsModal: React.FC<Props> = ({ open, config, onClose, onSave, 
                 </div>
               </div>
             </>
+          )}
+
+          {tab === "brain" && (
+            <div className="flex-1 p-5 overflow-y-auto space-y-4 bg-[#111111] text-xs">
+              <div className="p-4 rounded-xl bg-[#181818] border border-white/[0.08] space-y-2">
+                <div className="font-semibold text-gray-200">
+                  Persistent Chat Brain (Always Remembered Across All Chats)
+                </div>
+                <input
+                  value={brainTitle}
+                  onChange={(e) => setBrainTitle(e.target.value)}
+                  placeholder="Title (e.g. Coding Style, My Name, Stack)"
+                  className="w-full bg-[#111111] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-gray-100"
+                />
+                <div className="flex gap-2">
+                  <input
+                    value={brainContent}
+                    onChange={(e) => setBrainContent(e.target.value)}
+                    placeholder="What should ZeroGravity always remember?"
+                    className="flex-1 bg-[#111111] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-gray-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!brainContent.trim()) return;
+                      const res = await api.addMemory(
+                        brainTitle.trim() || brainContent.trim().slice(0, 32),
+                        brainContent.trim()
+                      );
+                      if (res.entry) setBrainEntries((p) => [...p, res.entry]);
+                      setBrainTitle("");
+                      setBrainContent("");
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-white text-black font-semibold"
+                  >
+                    Remember
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-2">
+                {brainEntries.map((e) => (
+                  <div
+                    key={e.id}
+                    className="p-3 rounded-xl bg-[#181818] border border-white/[0.08] flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-medium text-sky-300 truncate">{e.title}</div>
+                      <div className="text-gray-300">{e.content}</div>
+                    </div>
+                    <button
+                      onClick={async () => {
+                        await api.deleteMemory(e.id);
+                        setBrainEntries((p) => p.filter((x) => x.id !== e.id));
+                      }}
+                      className="text-gray-500 hover:text-red-400 shrink-0"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
 
           {tab === "prompts" && (
