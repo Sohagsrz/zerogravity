@@ -47,6 +47,61 @@ export const api = {
     const r = await fetch(`${BASE}/api/git/diff`);
     return r.json();
   },
+  async getGitHunks(): Promise<{
+    hunks: Array<{ id: string; file: string; header: string; body: string; patch: string }>;
+  }> {
+    const r = await fetch(`${BASE}/api/git/hunks`);
+    return r.json();
+  },
+  async revertGitHunk(patch: string) {
+    const r = await fetch(`${BASE}/api/git/hunks/revert`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ patch }),
+    });
+    return r.json();
+  },
+  async listAutomations() {
+    const r = await fetch(`${BASE}/api/automations`);
+    return r.json();
+  },
+  async createAutomation(payload: {
+    name: string;
+    prompt: string;
+    interval_minutes: number;
+    project_id?: string | null;
+  }) {
+    const r = await fetch(`${BASE}/api/automations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return r.json();
+  },
+  async toggleAutomation(id: string) {
+    const r = await fetch(`${BASE}/api/automations/${encodeURIComponent(id)}/toggle`, {
+      method: "POST",
+    });
+    return r.json();
+  },
+  async deleteAutomation(id: string) {
+    const r = await fetch(`${BASE}/api/automations/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    return r.json();
+  },
+  async getProblems(): Promise<{ problems: Array<{ file: string; message: string; severity: string }> }> {
+    const r = await fetch(`${BASE}/api/problems`);
+    return r.json();
+  },
+  async editorComplete(path: string, prefix: string): Promise<{ completion: string }> {
+    const r = await fetch(`${BASE}/api/editor/complete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path, prefix }),
+    });
+    return r.json();
+  },
   async getGitBranch(): Promise<{ branch: string }> {
     const r = await fetch(`${BASE}/api/git/branch`);
     return r.json();

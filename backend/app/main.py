@@ -23,6 +23,7 @@ from .models import (
     ZeroGravityConfig,
 )
 from .orchestrator import MissionOrchestrator
+from .tools.automation_engine import AutomationEngine
 
 
 class ConnectionManager:
@@ -53,6 +54,7 @@ class ConnectionManager:
 config_manager = ConfigManager()
 ws_manager = ConnectionManager()
 orchestrator = MissionOrchestrator(config_manager, ws_manager.broadcast)
+automations = AutomationEngine()
 
 app = FastAPI(title="ZeroGravity Backend", version="0.1.0")
 app.add_middleware(
@@ -62,6 +64,23 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.on_event("startup")
+async def start_automation_loop() -> None:
+    async def _loop() -> None:
+        while True:
+            await asyncio.sleep(30)
+            for job in automations.due_jobs():
+                try:
+                    await orchestrator.start_mission(
+                        prompt=job["prompt"],
+                        project_id=job.get("project_id"),
+                    )
+                except Exception:
+                    pass
+
+    asyncio.create_task(_loop())
 
 
 @app.get("/health")
@@ -171,6 +190,77 @@ async def write_file(payload: dict[str, str]) -> dict[str, Any]:
 @app.get("/api/git/diff")
 async def git_diff() -> dict[str, str]:
     return {"diff": orchestrator.fs.git_diff()}
+
+
+@app.get("/api/git/hunks")
+async def git_hunks() -> dict[str, Any]:
+    return {"hunks": orchestrator.fs.git_hunks()}
+
+
+@app.post("/api/git/hunks/revert")
+async def git_revert_hunk(payload: dict[str, str]) -> dict[str, Any]:
+    ok = orchestrator.fs.revert_hunk(payload.get("patch", ""))
+    return {"reverted": ok, "hunks": orchestrator.fs.git_hunks()}
+
+
+@app.get("/api/automations")
+async def list_automations() -> dict[str, Any]:
+    return {"jobs": automations.list_jobs()}
+
+
+@app.post("/api/automations")
+async def create_automation(payload: dict[str, Any]) -> dict[str, Any]:
+    job = automations.add_job(
+        name=payload.get("name", "Scheduled Task"),
+        prompt=payload.get("prompt", ""),
+        interval_minutes=int(payload.get("interval_minutes", 60)),
+        project_id=payload.get("project_id"),
+    )
+    return {"job": job, "jobs": automations.list_jobs()}
+
+
+@app.post("/api/automations/{job_id}/toggle")
+async def toggle_automation(job_id: str) -> dict[str, Any]:
+    return {"jobs": automations.toggle_job(job_id)}
+
+
+@app.delete("/api/automations/{job_id}")
+async def delete_automation(job_id: str) -> dict[str, Any]:
+    return {"jobs": automations.delete_job(job_id)}
+
+
+@app.get("/api/problems")
+async def check_problems() -> dict[str, Any]:
+    import py_compile
+    problems: list[dict[str, Any]] = []
+    for rel in orchestrator.fs.list_files(".", max_entries=120):
+        if rel.endswith(".py"):
+            try:
+                py_compile.compile(str(orchestrator.workspace_root / rel), doraise=True)
+            except py_compile.PyCompileError as exc:
+                problems.append({"file": rel, "message": str(exc.msg), "severity": "error"})
+    return {"problems": problems}
+
+
+@app.post("/api/editor/complete")
+async def editor_complete(payload: dict[str, str]) -> dict[str, str]:
+    cfg = config_manager.get()
+    prefix = (payload.get("prefix") or "")[-1200:]
+    path = payload.get("path") or "file"
+    try:
+        res = await orchestrator.llm.chat_completion(
+            [
+                {
+                    "role": "system",
+                    "content": "Complete the code naturally in 1-3 lines. Return ONLY the continuation code, no markdown fences or explanation.",
+                },
+                {"role": "user", "content": f"File: {path}\nCode before cursor:\n{prefix}"},
+            ],
+            model=cfg.models.primary_model,
+        )
+        return {"completion": res.content.strip()}
+    except Exception:
+        return {"completion": ""}
 
 
 @app.get("/api/git/branch")

@@ -80,7 +80,9 @@ export const WorkbenchView: React.FC<Props> = ({
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<Array<{ file: string; line: number; text: string }>>([]);
-  const [gitDiff, setGitDiff] = useState("");
+  const [hunks, setHunks] = useState<Array<{ id: string; file: string; header: string; body: string; patch: string }>>([]);
+  const [acceptedHunks, setAcceptedHunks] = useState<Record<string, boolean>>({});
+  const [problems, setProblems] = useState<Array<{ file: string; message: string; severity: string }>>([]);
   const [memory, setMemory] = useState<MemoryEntry[]>([]);
   const [extensions, setExtensions] = useState<ExtensionsData>({ skills: [], rules: "", hooks: [] });
   const [showInlineCmd, setShowInlineCmd] = useState(false);
@@ -95,9 +97,15 @@ export const WorkbenchView: React.FC<Props> = ({
 
   useEffect(() => {
     if (activity === "git") {
-      api.getGitDiff().then((r) => setGitDiff(r.diff || "Clean working tree.")).catch(() => {});
+      api.getGitHunks().then((r) => setHunks(r.hunks || [])).catch(() => {});
     }
   }, [activity]);
+
+  useEffect(() => {
+    if (bottomTab === "problems") {
+      api.getProblems().then((r) => setProblems(r.problems || [])).catch(() => {});
+    }
+  }, [bottomTab]);
 
   const openFile = async (path: string) => {
     const existing = tabs.find((t) => t.id === path);
@@ -292,9 +300,43 @@ export const WorkbenchView: React.FC<Props> = ({
           )}
 
           {activity === "git" && (
-            <pre className="p-2 rounded bg-[#0B0D10] border border-white/[0.06] text-[11px] font-mono text-gray-300 whitespace-pre-wrap">
-              {gitDiff}
-            </pre>
+            <div className="space-y-2">
+              {hunks.length === 0 ? (
+                <div className="p-2 text-xs text-gray-500">Clean working tree.</div>
+              ) : (
+                hunks.map((h) => (
+                  <div key={h.id} className="rounded bg-[#0B0D10] border border-white/[0.08] overflow-hidden">
+                    <div className="px-2 py-1 border-b border-white/[0.06] flex items-center justify-between text-[10px] font-mono">
+                      <span className="text-[#3B82F6] truncate">{h.file}</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          onClick={() => setAcceptedHunks((p) => ({ ...p, [h.id]: true }))}
+                          className={`px-1.5 py-0.5 rounded ${
+                            acceptedHunks[h.id]
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "bg-white/[0.06] text-gray-300 hover:text-emerald-300"
+                          }`}
+                        >
+                          ✓ Accept
+                        </button>
+                        <button
+                          onClick={async () => {
+                            const res = await api.revertGitHunk(h.patch);
+                            if (res.hunks) setHunks(res.hunks);
+                          }}
+                          className="px-1.5 py-0.5 rounded bg-white/[0.06] hover:bg-red-500/20 text-gray-300 hover:text-red-300"
+                        >
+                          ✕ Reject
+                        </button>
+                      </div>
+                    </div>
+                    <pre className="p-1.5 text-[10px] font-mono text-gray-300 overflow-x-auto whitespace-pre">
+                      {h.body}
+                    </pre>
+                  </div>
+                ))
+              )}
+            </div>
           )}
 
           {activity === "knowledge" && (
@@ -371,6 +413,24 @@ export const WorkbenchView: React.FC<Props> = ({
           <div className="flex items-center gap-1.5">
             {activeTab?.kind === "file" && (
               <>
+                <button
+                  onClick={async () => {
+                    const res = await api.editorComplete(activeTab.id, activeTab.content || "");
+                    if (res.completion) {
+                      setTabs((p) =>
+                        p.map((t) =>
+                          t.id === activeTab.id
+                            ? { ...t, content: (t.content || "") + "\n" + res.completion, dirty: true }
+                            : t
+                        )
+                      );
+                    }
+                  }}
+                  className="px-2 py-1 rounded bg-[#1A1F28] text-xs text-emerald-300 flex items-center gap-1 border border-white/[0.08]"
+                  title="AI Autocomplete"
+                >
+                  Tab Complete
+                </button>
                 <button
                   onClick={() => setShowInlineCmd((v) => !v)}
                   className="px-2 py-1 rounded bg-[#1A1F28] text-xs text-[#3B82F6] flex items-center gap-1 border border-white/[0.08]"
@@ -472,7 +532,17 @@ export const WorkbenchView: React.FC<Props> = ({
             <div className="flex-1 min-h-0">
               {bottomTab === "terminal" && <TerminalPane />}
               {bottomTab === "problems" && (
-                <div className="p-3 font-mono text-xs text-gray-500">No workspace problems detected.</div>
+                <div className="p-3 overflow-y-auto space-y-1 font-mono text-xs">
+                  {problems.length === 0 ? (
+                    <div className="text-gray-500">No syntax problems detected.</div>
+                  ) : (
+                    problems.map((p, i) => (
+                      <div key={i} className="text-red-300">
+                        {p.file}: {p.message}
+                      </div>
+                    ))
+                  )}
+                </div>
               )}
               {bottomTab === "mcp_log" && (
                 <div className="p-3 overflow-y-auto space-y-1 font-mono text-[11px]">

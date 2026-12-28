@@ -168,3 +168,58 @@ class FilesystemEngine:
             ["git", "diff"], cwd=self.root, capture_output=True, text=True
         )
         return proc.stdout
+
+    def git_hunks(self) -> list[dict[str, Any]]:
+        """Parses `git diff` into individual hunk patches for per-hunk review."""
+        diff = self.git_diff()
+        if not diff:
+            return []
+        hunks: list[dict[str, Any]] = []
+        cur_file = ""
+        cur_header_lines: list[str] = []
+        cur_hunk_lines: list[str] = []
+        hunk_title = ""
+
+        def _flush() -> None:
+            if cur_file and cur_hunk_lines:
+                patch = "\n".join(cur_header_lines + cur_hunk_lines) + "\n"
+                hunks.append(
+                    {
+                        "id": f"{cur_file}:{len(hunks)+1}",
+                        "file": cur_file,
+                        "header": hunk_title,
+                        "body": "\n".join(cur_hunk_lines),
+                        "patch": patch,
+                    }
+                )
+
+        for line in diff.splitlines():
+            if line.startswith("diff --git "):
+                _flush()
+                cur_hunk_lines = []
+                cur_header_lines = [line]
+                parts = line.split(" b/", 1)
+                cur_file = parts[1] if len(parts) == 2 else ""
+            elif line.startswith("--- ") or line.startswith("+++ ") or line.startswith("index "):
+                cur_header_lines.append(line)
+            elif line.startswith("@@ "):
+                _flush()
+                hunk_title = line
+                cur_hunk_lines = [line]
+            elif cur_hunk_lines:
+                cur_hunk_lines.append(line)
+        _flush()
+        return hunks
+
+    def revert_hunk(self, patch: str) -> bool:
+        """Reverts a single diff hunk using `git apply -R`."""
+        if not patch or not shutil.which("git"):
+            return False
+        proc = subprocess.run(
+            ["git", "apply", "-R", "--unidiff-zero", "-"],
+            input=patch,
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+        )
+        return proc.returncode == 0

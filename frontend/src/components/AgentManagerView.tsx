@@ -75,6 +75,7 @@ interface Props {
   onBrowserUpdate: (state: BrowserUpdate) => void;
   onOpenIDE: () => void;
   onOpenPlugins: () => void;
+  onOpenAutomations: () => void;
   onOpenSettings: () => void;
 }
 
@@ -251,6 +252,7 @@ export const AgentManagerView: React.FC<Props> = ({
   onBrowserUpdate,
   onOpenIDE,
   onOpenPlugins,
+  onOpenAutomations,
   onOpenSettings,
 }) => {
   const [searchTerm, setSearchTerm] = useState("");
@@ -351,7 +353,7 @@ export const AgentManagerView: React.FC<Props> = ({
             New Just Chat
           </button>
           <button
-            onClick={() => onStartMission("/schedule ", false)}
+            onClick={onOpenAutomations}
             className="w-full px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] text-[13px] text-gray-400 hover:text-gray-200 flex items-center gap-2.5 transition"
           >
             <Clock className="w-3.5 h-3.5 text-gray-500" />
@@ -892,7 +894,11 @@ export const AgentManagerView: React.FC<Props> = ({
 
           <div className="flex-1 overflow-y-auto bg-[#111111]">
             {inspectorTab === "browser" ? (
-              <BrowserPane browserState={browserState} onUpdate={onBrowserUpdate} />
+              <BrowserPane
+                browserState={browserState}
+                onUpdate={onBrowserUpdate}
+                onVisualFix={(inst) => onStartMission(inst, false)}
+              />
             ) : !artifactContent ? (
               <div className="p-4 text-xs text-gray-500 flex items-center gap-2">
                 <FileText className="w-4 h-4" /> No {inspectorTab} generated yet.

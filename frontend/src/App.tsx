@@ -15,6 +15,7 @@ import { WorkbenchView } from "./components/WorkbenchView";
 import { CommandPalette, type PaletteAction } from "./components/CommandPalette";
 import { SettingsModal } from "./components/SettingsModal";
 import { PluginsMCPModal } from "./components/PluginsMCPModal";
+import { AutomationsModal } from "./components/AutomationsModal";
 
 type Surface = "mission_control" | "workbench";
 
@@ -25,6 +26,7 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pluginsOpen, setPluginsOpen] = useState(false);
+  const [automationsOpen, setAutomationsOpen] = useState(false);
 
   const [config, setConfig] = useState<ZeroGravityConfig | null>(null);
   const [mission, setMission] = useState<MissionState | null>(null);
@@ -332,6 +334,7 @@ export default function App() {
           onBrowserUpdate={setBrowserState}
           onOpenIDE={() => setSurface("workbench")}
           onOpenPlugins={() => setPluginsOpen(true)}
+          onOpenAutomations={() => setAutomationsOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
         />
       ) : (
@@ -388,6 +391,12 @@ export default function App() {
         config={config}
         onClose={() => setPluginsOpen(false)}
         onConfigUpdated={setConfig}
+      />
+
+      <AutomationsModal
+        open={automationsOpen}
+        activeProjectId={activeProjectId}
+        onClose={() => setAutomationsOpen(false)}
       />
     </div>
   );
