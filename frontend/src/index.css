@@ -28,3 +28,30 @@ code, pre, .font-mono {
 .ag-prose li { margin: 0.25rem 0; line-height: 1.55; }
 .ag-prose code { background: #1f1f1f; border: 1px solid rgba(255,255,255,0.06); padding: 0.1rem 0.35rem; border-radius: 5px; font-size: 12px; color: #e5e5e5; }
 .ag-prose pre { background: #181818; border: 1px solid rgba(255,255,255,0.08); padding: 0.75rem; border-radius: 8px; overflow-x: auto; margin: 0.5rem 0; }
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes zgFadeSlide {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.zg-enter {
+  animation: zgFadeSlide 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes zgPulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.85); }
+}
+
+.zg-dot-pulse {
+  animation: zgPulseDot 1.4s ease-in-out infinite;
+}

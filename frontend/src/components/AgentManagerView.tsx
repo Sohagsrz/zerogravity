@@ -301,6 +301,9 @@ export const AgentManagerView: React.FC<Props> = ({
   const [showRightDrawer, setShowRightDrawer] = useState(false);
   const [showTerminalDrawer, setShowTerminalDrawer] = useState(false);
   const [showChangedFiles, setShowChangedFiles] = useState(true);
+  const [showInlinePlan, setShowInlinePlan] = useState(true);
+  const [planReviseInput, setPlanReviseInput] = useState("");
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [inspectorTab, setInspectorTab] = useState<"plan.md" | "tasks.md" | "walkthrough.md" | "browser">("plan.md");
   const [viewMode, setViewMode] = useState<"preview" | "comment">("preview");
@@ -316,6 +319,13 @@ export const AgentManagerView: React.FC<Props> = ({
   const isRunning = Boolean(
     mission && ["Planning", "Executing", "Verifying"].includes(mission.status)
   );
+
+  useEffect(() => {
+    if (!isRunning) return;
+    setElapsedSec(0);
+    const id = setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, [isRunning, mission?.id]);
 
   const filteredConvs = searchTerm
     ? conversations.filter((c) => c.title.toLowerCase().includes(searchTerm.toLowerCase()))
@@ -341,6 +351,9 @@ export const AgentManagerView: React.FC<Props> = ({
   const changedFiles = mission?.changed_files || [];
   const totalAdded = changedFiles.reduce((acc, f) => acc + (f.added || 0), 0);
   const totalRemoved = changedFiles.reduce((acc, f) => acc + (f.removed || 0), 0);
+  const tasksRaw = artifacts["tasks.md"] || "";
+  const totalTasks = (tasksRaw.match(/- \[[ xX]\]/g) || []).length;
+  const doneTasks = (tasksRaw.match(/- \[[xX]\]/g) || []).length;
 
   const submitComment = (e: React.FormEvent) => {
     e.preventDefault();
@@ -661,7 +674,7 @@ export const AgentManagerView: React.FC<Props> = ({
             )}
 
             {activeConv?.messages.map((msg) => (
-              <div key={msg.id} className="group space-y-1.5">
+              <div key={msg.id} className="group space-y-1.5 zg-enter">
                 {msg.role === "user" ? (
                   <div className="flex flex-col items-end gap-1">
                     <div className="max-w-[85%] px-4 py-2.5 rounded-2xl bg-[#1E1E1E] border border-white/[0.07] text-[13.5px] text-gray-100">
@@ -737,9 +750,11 @@ export const AgentManagerView: React.FC<Props> = ({
               </div>
             ) : (
               isRunning && (
-                <div className="flex items-center gap-2 text-xs text-gray-400 font-mono py-2">
-                  <span className="w-2 h-2 rounded-full bg-sky-400 animate-pulse" />
-                  <span>{mission?.status}... waiting for {activeModel}</span>
+                <div className="flex items-center gap-2 text-xs text-gray-400 font-mono py-2 zg-enter">
+                  <span className="w-2 h-2 rounded-full bg-sky-400 zg-dot-pulse" />
+                  <span>
+                    {mission?.status} · {elapsedSec}s · {activeModel}
+                  </span>
                 </div>
               )
             )}
@@ -862,24 +877,75 @@ export const AgentManagerView: React.FC<Props> = ({
             )}
 
             {mission?.status === "Needs Review" && !pendingCommand && (
-              <div className="p-3 rounded-xl bg-[#181818] border border-amber-500/30 flex items-center justify-between">
-                <span className="text-xs text-amber-200">
-                  Plan drafted in <code className="text-amber-100">.zerogravity/plan.md</code> — review or proceed.
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setShowRightDrawer(true)}
-                    className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-xs text-gray-200"
-                  >
-                    Review
-                  </button>
-                  <button
-                    onClick={onApproveMission}
-                    className="px-3 py-1 rounded-lg bg-white text-black text-xs font-medium"
-                  >
-                    Proceed
-                  </button>
+              <div className="rounded-xl bg-[#161616] border border-amber-500/35 overflow-hidden zg-enter shadow-lg">
+                <div className="px-3.5 py-2.5 border-b border-white/[0.06] flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-amber-400 zg-dot-pulse" />
+                    <span className="text-xs font-semibold text-amber-200">
+                      Implementation Plan Ready
+                    </span>
+                    {totalTasks > 0 && (
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] text-gray-300">
+                        {doneTasks}/{totalTasks} tasks
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowInlinePlan((v) => !v)}
+                      className="px-2 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.1] text-[11px] text-gray-300"
+                    >
+                      {showInlinePlan ? "Collapse" : "Expand"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInspectorTab("plan.md");
+                        setShowRightDrawer(true);
+                      }}
+                      className="px-2 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.1] text-[11px] text-gray-200"
+                    >
+                      Comment Lines
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onApproveMission}
+                      className="px-3 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-semibold transition"
+                    >
+                      ✓ Approve & Run
+                    </button>
+                  </div>
                 </div>
+
+                {showInlinePlan && artifacts["plan.md"] && (
+                  <div className="p-3.5 max-h-64 overflow-y-auto bg-[#111111] border-b border-white/[0.06]">
+                    <MemoMarkdown content={artifacts["plan.md"]} />
+                  </div>
+                )}
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!planReviseInput.trim()) return;
+                    onAddComment("plan.md", 1, "", planReviseInput.trim());
+                    setPlanReviseInput("");
+                  }}
+                  className="px-3 py-2 flex items-center gap-2 bg-[#141414]"
+                >
+                  <input
+                    value={planReviseInput}
+                    onChange={(e) => setPlanReviseInput(e.target.value)}
+                    placeholder="Request a revision to this plan before running..."
+                    className="flex-1 bg-[#0E0E0E] border border-white/[0.08] rounded-lg px-2.5 py-1 text-xs text-gray-100 focus:outline-none focus:border-amber-500/40"
+                  />
+                  <button
+                    type="submit"
+                    className="px-2.5 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-xs text-gray-200"
+                  >
+                    Revise
+                  </button>
+                </form>
               </div>
             )}
           </div>
