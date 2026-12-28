@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import {
   CheckCircle2,
+  Cpu,
+  Download,
   Eye,
   EyeOff,
   KeyRound,
@@ -8,16 +10,19 @@ import {
   RefreshCw,
   Save,
   Sliders,
+  Trash2,
   X,
   XCircle,
 } from "lucide-react";
 import { api } from "../api";
 import type { ZeroGravityConfig } from "../types";
+import type { PullProgress } from "./SetupWizardModal";
 
 interface Props {
   open: boolean;
   config: ZeroGravityConfig | null;
   activeConversationId?: string | null;
+  pullProgress?: PullProgress | null;
   onClose: () => void;
   onSave: (cfg: ZeroGravityConfig) => Promise<void>;
   onOpenSetupWizard?: () => void;
@@ -36,8 +41,11 @@ const PROVIDERS = [
   { id: "custom", name: "LM Studio / Custom OpenAI", defaultUrl: "http://localhost:1234/v1", needsKey: false },
 ] as const;
 
-export const SettingsModal: React.FC<Props> = ({ open, config, activeConversationId, onClose, onSave, onOpenSetupWizard }) => {
-  const [tab, setTab] = useState<"providers" | "brain" | "prompts" | "mcp">("providers");
+export const SettingsModal: React.FC<Props> = ({ open, config, activeConversationId, pullProgress, onClose, onSave, onOpenSetupWizard }) => {
+  const [tab, setTab] = useState<"providers" | "local_llms" | "brain" | "prompts" | "mcp">("providers");
+  const [localModels, setLocalModels] = useState<Array<{ name: string; size_gb: number; parameter_size: string; quantization: string }>>([]);
+  const [installTag, setInstallTag] = useState("");
+  const [syncingAll, setSyncingAll] = useState(false);
   const [brainEntries, setBrainEntries] = useState<Array<{ id: string; title: string; content: string; scope?: string }>>([]);
   const [brainTitle, setBrainTitle] = useState("");
   const [brainContent, setBrainContent] = useState("");
@@ -56,8 +64,15 @@ export const SettingsModal: React.FC<Props> = ({ open, config, activeConversatio
     }
     if (open) {
       api.listMemory(activeConversationId).then((r) => setBrainEntries(r.entries || [])).catch(() => {});
+      api.listOllamaModels().then((r) => setLocalModels(r.models || [])).catch(() => {});
     }
   }, [config, open, activeConversationId]);
+
+  useEffect(() => {
+    if (pullProgress?.status === "success" && open) {
+      api.listOllamaModels().then((r) => setLocalModels(r.models || [])).catch(() => {});
+    }
+  }, [pullProgress, open]);
 
   if (!open || !draft) return null;
 
@@ -154,7 +169,8 @@ export const SettingsModal: React.FC<Props> = ({ open, config, activeConversatio
             <div className="flex items-center gap-1 bg-[#111111] p-0.5 rounded-lg border border-white/[0.06] text-xs">
               {(
                 [
-                  ["providers", "API Providers & Models", KeyRound],
+                  ["providers", "API Providers", KeyRound],
+                  ["local_llms", "Local LLMs", Cpu],
                   ["brain", "Chat Brain", KeyRound],
                   ["prompts", "System Prompts", Sliders],
                   ["mcp", "MCP Servers", Plug],
@@ -347,6 +363,132 @@ export const SettingsModal: React.FC<Props> = ({ open, config, activeConversatio
                 </div>
               </div>
             </>
+          )}
+
+          {tab === "local_llms" && (
+            <div className="flex-1 p-5 overflow-y-auto space-y-4 bg-[#111111] text-xs">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-semibold text-gray-100">Local LLMs (Ollama)</h3>
+                  <p className="text-xs text-gray-500">
+                    Install, delete, select, or sync all configured providers.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={syncingAll}
+                  onClick={async () => {
+                    setSyncingAll(true);
+                    try {
+                      const res = await api.syncAllProviders();
+                      if (res.config) setDraft(res.config);
+                      const lm = await api.listOllamaModels();
+                      setLocalModels(lm.models || []);
+                    } finally {
+                      setSyncingAll(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-white hover:bg-gray-200 text-black font-semibold flex items-center gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncingAll ? "animate-spin" : ""}`} />
+                  {syncingAll ? "Syncing All..." : "Sync All"}
+                </button>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[#181818] border border-white/[0.08] space-y-2">
+                <div className="font-medium text-gray-200">Install Local Model</div>
+                <div className="flex gap-2">
+                  <input
+                    value={installTag}
+                    onChange={(e) => setInstallTag(e.target.value)}
+                    placeholder="Model tag (e.g. qwen2.5-coder:7b, deepseek-r1:7b, qwen2.5vl:7b)"
+                    className="flex-1 bg-[#111111] border border-white/[0.08] rounded-lg px-2.5 py-1.5 font-mono text-gray-100"
+                  />
+                  <button
+                    type="button"
+                    disabled={!installTag.trim()}
+                    onClick={async () => {
+                      if (!installTag.trim()) return;
+                      await api.pullOllamaModel(installTag.trim());
+                      setInstallTag("");
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-black font-semibold flex items-center gap-1"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Install
+                  </button>
+                </div>
+                {pullProgress && (
+                  <div className="pt-1 space-y-1">
+                    <div className="flex justify-between items-center font-mono text-[11px] text-sky-300">
+                      <span>{pullProgress.model} · {pullProgress.status}</span>
+                      <div className="flex items-center gap-2">
+                        <span>{pullProgress.percent}%</span>
+                        {pullProgress.status !== "success" && pullProgress.status !== "paused" && !pullProgress.status.startsWith("error:") && (
+                          <button
+                            type="button"
+                            onClick={() => api.stopPullOllamaModel(pullProgress.model)}
+                            className="px-2 py-0.5 rounded bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-[10px]"
+                          >
+                            Pause / Stop
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="h-1.5 bg-[#111111] rounded-full overflow-hidden">
+                      <div className="h-full bg-sky-400 transition-all" style={{ width: `${pullProgress.percent}%` }} />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                {localModels.map((m) => {
+                  const isActive = draft.models.primary_model === m.name && draft.models.provider === "ollama";
+                  return (
+                    <div
+                      key={m.name}
+                      className="p-3 rounded-xl bg-[#181818] border border-white/[0.08] flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-mono text-gray-100 font-medium truncate">{m.name}</div>
+                        <div className="text-[11px] font-mono text-gray-500">
+                          {m.size_gb} GB · {m.parameter_size || "local"} · {m.quantization || "GGUF"}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraft({
+                              ...draft,
+                              models: { ...draft.models, provider: "ollama", primary_model: m.name },
+                            })
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-xs font-medium ${
+                            isActive
+                              ? "bg-emerald-500 text-black font-semibold"
+                              : "bg-white/[0.08] text-gray-200 hover:bg-white/[0.14]"
+                          }`}
+                        >
+                          {isActive ? "Active" : "Use"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await api.deleteOllamaModel(m.name);
+                            if (res.models) setLocalModels(res.models);
+                          }}
+                          className="p-1.5 rounded-lg bg-[#111111] hover:bg-red-500/20 border border-white/[0.08] text-gray-400 hover:text-red-400"
+                          title="Delete local model"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           )}
 
           {tab === "brain" && (

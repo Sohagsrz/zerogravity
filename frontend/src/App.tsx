@@ -400,6 +400,7 @@ export default function App() {
         open={settingsOpen}
         config={config}
         activeConversationId={activeConversationId}
+        pullProgress={pullProgress}
         onClose={() => setSettingsOpen(false)}
         onSave={async (next) => {
           const saved = await api.saveConfig(next);

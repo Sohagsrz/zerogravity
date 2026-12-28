@@ -32,6 +32,32 @@ export const api = {
     });
     return r.json();
   },
+  async stopPullOllamaModel(model: string) {
+    const r = await fetch(`${BASE}/api/providers/pull/stop`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model }),
+    });
+    return r.json();
+  },
+  async listOllamaModels(): Promise<{
+    ok: boolean;
+    models: Array<{ name: string; size_gb: number; parameter_size: string; quantization: string }>;
+    error?: string;
+  }> {
+    const r = await fetch(`${BASE}/api/providers/ollama/models`);
+    return r.json();
+  },
+  async deleteOllamaModel(name: string) {
+    const r = await fetch(`${BASE}/api/providers/ollama/models/${encodeURIComponent(name)}`, {
+      method: "DELETE",
+    });
+    return r.json();
+  },
+  async syncAllProviders() {
+    const r = await fetch(`${BASE}/api/providers/sync-all`, { method: "POST" });
+    return r.json();
+  },
   async syncProvider(payload: {
     provider: string;
     base_url?: string;

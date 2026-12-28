@@ -105,7 +105,7 @@ export const SetupWizardModal: React.FC<Props> = ({
       setPullingModel(null);
       setSelectedModel(pullProgress.model);
       refreshStatus();
-    } else if (pullProgress && pullProgress.status.startsWith("error:")) {
+    } else if (pullProgress && (pullProgress.status.startsWith("error:") || pullProgress.status === "paused")) {
       setPullingModel(null);
     }
   }, [pullProgress]);
@@ -304,7 +304,18 @@ export const SetupWizardModal: React.FC<Props> = ({
                   <span className="text-sky-300">
                     {pullProgress.model} — {pullProgress.status}
                   </span>
-                  <span className="text-gray-200">{pullProgress.percent}%</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-gray-200">{pullProgress.percent}%</span>
+                    {pullingModel && (
+                      <button
+                        type="button"
+                        onClick={() => api.stopPullOllamaModel(pullProgress.model)}
+                        className="px-2 py-0.5 rounded bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-[11px]"
+                      >
+                        Pause / Stop
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="h-2 bg-[#0B0D10] rounded-full overflow-hidden">
                   <div

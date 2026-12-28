@@ -55,6 +55,7 @@ config_manager = ConfigManager()
 ws_manager = ConnectionManager()
 orchestrator = MissionOrchestrator(config_manager, ws_manager.broadcast)
 automations = AutomationEngine()
+active_pull_tasks: dict[str, asyncio.Task[None]] = {}
 
 app = FastAPI(title="ZeroGravity Backend", version="0.1.0")
 app.add_middleware(
@@ -185,6 +186,19 @@ async def pull_ollama_model(payload: dict[str, str]) -> dict[str, Any]:
                     },
                 }
             )
+        except asyncio.CancelledError:
+            await ws_manager.broadcast(
+                {
+                    "type": "model_pull_progress",
+                    "data": {
+                        "model": model_name,
+                        "status": "paused",
+                        "completed": 0,
+                        "total": 0,
+                        "percent": 0.0,
+                    },
+                }
+            )
         except Exception as exc:
             await ws_manager.broadcast(
                 {
@@ -198,9 +212,77 @@ async def pull_ollama_model(payload: dict[str, str]) -> dict[str, Any]:
                     },
                 }
             )
+        finally:
+            active_pull_tasks.pop(model_name, None)
 
-    asyncio.create_task(_run_pull())
+    prev = active_pull_tasks.get(model_name)
+    if prev and not prev.done():
+        prev.cancel()
+    active_pull_tasks[model_name] = asyncio.create_task(_run_pull())
     return {"started": True, "model": model_name}
+
+
+@app.post("/api/providers/pull/stop")
+async def stop_ollama_pull(payload: dict[str, str]) -> dict[str, Any]:
+    model_name = (payload.get("model") or "").strip()
+    task = active_pull_tasks.get(model_name)
+    if task and not task.done():
+        task.cancel()
+        return {"stopped": True, "model": model_name}
+    return {"stopped": False, "model": model_name}
+
+
+@app.get("/api/providers/ollama/models")
+async def list_ollama_models() -> dict[str, Any]:
+    import httpx
+
+    cfg = config_manager.get()
+    base = (cfg.models.provider_urls.get("ollama") or cfg.models.ollama_base_url).rstrip("/")
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            r = await client.get(f"{base}/api/tags")
+            r.raise_for_status()
+            raw_models = r.json().get("models", [])
+            models = [
+                {
+                    "name": m.get("name", ""),
+                    "size_gb": round(float(m.get("size", 0)) / (1024**3), 2),
+                    "parameter_size": (m.get("details") or {}).get("parameter_size", ""),
+                    "quantization": (m.get("details") or {}).get("quantization_level", ""),
+                }
+                for m in raw_models
+                if m.get("name")
+            ]
+            cfg.models.synced_models["ollama"] = sorted(m["name"] for m in models)
+            config_manager.save(cfg)
+            return {"ok": True, "models": models}
+    except Exception as exc:
+        return {"ok": False, "models": [], "error": str(exc)}
+
+
+@app.delete("/api/providers/ollama/models/{model_name:path}")
+async def delete_ollama_model(model_name: str) -> dict[str, Any]:
+    import httpx
+
+    cfg = config_manager.get()
+    base = (cfg.models.provider_urls.get("ollama") or cfg.models.ollama_base_url).rstrip("/")
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        r = await client.request("DELETE", f"{base}/api/delete", json={"name": model_name})
+        if r.status_code not in (200, 204):
+            raise HTTPException(status_code=r.status_code, detail=r.text)
+    return await list_ollama_models()
+
+
+@app.post("/api/providers/sync-all")
+async def sync_all_providers() -> dict[str, Any]:
+    cfg = config_manager.get()
+    results: dict[str, Any] = {}
+    for prov in list(cfg.models.provider_urls.keys()):
+        has_key = bool(cfg.models.api_keys.get(prov))
+        if prov in ("ollama", "custom") or has_key:
+            res = await sync_provider_models(ProviderActionRequest(provider=prov))
+            results[prov] = res
+    return {"results": results, "config": config_manager.get().model_dump(mode="json")}
 
 
 @app.post("/api/providers/sync")
